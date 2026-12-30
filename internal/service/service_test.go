@@ -534,8 +534,9 @@ func symlinkTraversalPath(t *testing.T) (unitPath, resolvedOutside string) {
 	if err := os.Symlink(outsideSub, filepath.Join(userDir, "link")); err != nil {
 		t.Fatal(err)
 	}
-	// Resolves via the symlink: userDir/link/.. == outsideSub.
-	return userDir + "/link/../custom.service", filepath.Join(outsideSub, "custom.service")
+	// userDir/link resolves to outsideSub, so userDir/link/.. resolves to
+	// outside: the parent of the symlink target.
+	return userDir + "/link/../custom.service", filepath.Join(outside, "custom.service")
 }
 
 func TestInstallRejectsSymlinkTraversalUnitPath(t *testing.T) {
