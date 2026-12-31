@@ -21,12 +21,15 @@ func TestClassifyProcesses(t *testing.T) {
 		openCode, claude bool
 		sandman          bool
 	}{
-		// OpenCode: active.
-		{"opencode bare exe", []Process{p(1, "/path/opencode.exe")}, true, false, false},
+		// OpenCode: active (foreground `run` invocations only; TUI sessions
+		// are confirmed by OpenCodeDetector via the server API).
 		{"opencode run task", []Process{p(2, "opencode", "run", "task")}, true, false, false},
 		{"opencode run with flags", []Process{p(3, "opencode", "run", "--format", "json", "hello")}, true, false, false},
-		{"opencode interactive flags", []Process{p(4, "opencode", "--continue")}, true, false, false},
-		{"opencode directory arg", []Process{p(5, "opencode", "/some/dir")}, true, false, false},
+		// OpenCode: interactive TUI sessions are not process-active.
+		{"opencode bare exe", []Process{p(1, "/path/opencode.exe")}, false, false, false},
+		{"opencode interactive flags", []Process{p(4, "opencode", "--continue")}, false, false, false},
+		{"opencode directory arg", []Process{p(5, "opencode", "/some/dir")}, false, false, false},
+		{"opencode prompt mentioning run", []Process{p(53, "opencode", "run the tests for me")}, false, false, false},
 		// OpenCode: excluded service/info invocations.
 		{"opencode serve --service", []Process{p(6, "/path/opencode.exe", "serve", "--service")}, false, false, false},
 		{"opencode serve --stdio", []Process{p(7, "/path/opencode.exe", "serve", "--stdio", "--port", "0")}, false, false, false},
@@ -52,7 +55,7 @@ func TestClassifyProcesses(t *testing.T) {
 		{"node opencode.exe run", []Process{p(60, "node", "/home/u/.opencode/bin/opencode.exe", "run", "task")}, true, false, false},
 		{"node opencode.exe with flag", []Process{p(61, "node", "--inspect", "/home/u/.opencode/bin/opencode.exe", "run", "task")}, true, false, false},
 		{"node @opencode/cli package", []Process{p(62, "node", "/usr/lib/node_modules/@opencode/cli/bin/opencode", "run", "task")}, true, false, false},
-		{"bun opencode", []Process{p(63, "bun", "/opt/opencode/bin/opencode", "--continue")}, true, false, false},
+		{"bun opencode", []Process{p(63, "bun", "/opt/opencode/bin/opencode", "--continue")}, false, false, false},
 		{"node claude-code script", []Process{p(64, "node", "/usr/local/lib/claude-code", "--print")}, false, true, false},
 		{"node @anthropic-ai/claude-code package", []Process{p(65, "node", "/usr/lib/node_modules/@anthropic-ai/claude-code/cli.js", "--print")}, false, true, false},
 		{"python3 sandman run", []Process{p(66, "python3", "/opt/sandman/sandman", "run", "1")}, false, false, true},
@@ -195,6 +198,63 @@ func TestClassifyProcessesInactiveDetail(t *testing.T) {
 		}
 		if d.Detail == "" {
 			t.Errorf("%s inactive detail should explain absence: %q", name, d.Detail)
+		}
+	}
+}
+
+func TestClassifyProcessesTUIOnlyInactive(t *testing.T) {
+	procs := []Process{
+		{PID: 1, Cmdline: []string{"opencode"}},
+		{PID: 2, Cmdline: []string{"opencode", "--continue"}},
+		{PID: 3, Cmdline: []string{"bun", "/opt/opencode/bin/opencode"}},
+		{PID: 4, Cmdline: []string{"opencode.exe", "serve", "--service"}},
+	}
+	openCode, _, _ := ClassifyProcesses(procs)
+	if openCode.Active {
+		t.Errorf("TUI-only processes should be inactive: %+v", openCode)
+	}
+	if openCode.Detail != "no active opencode processes" {
+		t.Errorf("detail = %q, want %q", openCode.Detail, "no active opencode processes")
+	}
+}
+
+func TestIsOpenCodeRun(t *testing.T) {
+	tests := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"run"}, true},
+		{[]string{"run", "task"}, true},
+		{[]string{"run", "--format", "json", "hello"}, true},
+		// `json` is the value of --format: the first positional token.
+		{[]string{"--format", "json", "run", "hello"}, false},
+		{[]string{"-v"}, false},
+		{nil, false},
+		{[]string{"fix the run bug"}, false},
+		{[]string{"--continue"}, false},
+		{[]string{"serve", "--service"}, false},
+	}
+	for _, tc := range tests {
+		if got := isOpenCodeRun(tc.args); got != tc.want {
+			t.Errorf("isOpenCodeRun(%q) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
+func TestIsOpenCodeServe(t *testing.T) {
+	tests := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"serve", "--service"}, true},
+		{[]string{"serve", "--stdio", "--port", "0"}, true},
+		{[]string{"--service"}, false},
+		{[]string{"models"}, false},
+		{nil, false},
+	}
+	for _, tc := range tests {
+		if got := isOpenCodeServe(tc.args); got != tc.want {
+			t.Errorf("isOpenCodeServe(%q) = %v, want %v", tc.args, got, tc.want)
 		}
 	}
 }

@@ -140,17 +140,19 @@ Reads Linux evdev devices (`/dev/input/event*`) directly — the user must be in
 
 ### OpenCode
 
-Direct or interpreter-launched (`node`/`nodejs`/`bun`/`deno`/`python`/`python3`) `opencode` sessions that are interactive or running `run`. Always-on background servers (`serve --service`, `serve --stdio`) and info subcommands are excluded. Limitation: a background server doing work without a foreground client is not detected.
+Direct or interpreter-launched (`node`/`nodejs`/`bun`/`deno`/`python`/`python3`) `opencode run ...` foreground processes count as active while alive. An interactive OpenCode TUI process open on its own does **not** count as active. Info subcommands are excluded.
+
+For TUI or background server processes (`serve --service`, `serve --stdio`), suspender reads the OpenCode v2 background service state from `$XDG_STATE_HOME/opencode/service.json` (falling back to `~/.local/state/opencode/service.json`) and queries the server's `GET /api/session/active` endpoint with Basic auth to check whether any agent session is running right now. Non-empty active sessions mean Active with the detail `opencode agent running (N active session(s))`; an empty list means inactive — `opencode open, no active agent session` when a TUI is open, `no active opencode processes` otherwise. If the service state or API fails while a TUI or server process is present, detection fails safe: OpenCode is reported Active with an `opencode detection degraded:` detail. With no OpenCode processes at all, OpenCode is inactive without querying the service (stale state is ignored). Session ids and titles are never included in detector details.
 
 ### Claude
 
-Direct or interpreter-launched `claude`, `claude.exe`, or `claude-code` sessions. MCP helper-only processes and version/help invocations are excluded.
+Direct or interpreter-launched `claude`, `claude.exe`, or `claude-code` sessions. MCP helper-only processes and version/help invocations are excluded. Claude remains process-based: any live interactive process counts as active even if the session itself is idle.
 
 ### Sandman
 
-Only `sandman run` counts. The persistent `sandman review` polling daemon is excluded, because review agents are detected via their OpenCode/Claude child processes.
+Only `sandman run` counts as active. The persistent `sandman review` polling daemon is excluded when no run is active, because review agents are detected via their OpenCode/Claude child processes.
 
-Detection policy: only processes owned by the current user are inspected (other users are ignored), while same-UID processes — including rootless container agents — are included. Any live session process counts as active, a conservative choice even if the session is currently idle. Detector details show the PID and a safe tool label only, never full arguments or prompts. `suspender check` and `suspender status` show each detector's details; the daemon logs show activity reasons and idle progress.
+Detection policy: only processes owned by the current user are inspected (other users are ignored), while same-UID processes — including rootless container agents — are included. Claude and Sandman remain process-based: any live session process counts as active, a conservative choice even if the session is currently idle; an OpenCode TUI process is the exception, judged via the background service API described above. Detector details show the PID and a safe tool label only, never full arguments or prompts. `suspender check` and `suspender status` show each detector's details; the daemon logs show activity reasons and idle progress.
 
 ## Safety notes
 
@@ -163,8 +165,8 @@ Detection policy: only processes owned by the current user are inspected (other 
 
 - Keyboard/mouse/touch input works on Wayland and X11 via evdev.
 - Fullscreen video without MPRIS metadata is only detected on Hyprland.
-- OpenCode, Claude, and Sandman detection is process-based: a live session process counts as active even if the session itself is not doing anything.
-- An OpenCode background server working without a foreground client is not detected.
+- Claude and Sandman detection is process-based: a live session process counts as active even if the session itself is not doing anything.
+- OpenCode detection beyond processes requires the OpenCode v2 background service HTTP API and state file; if that service is unavailable while a TUI or server process exists, detection fails safe (Active with a `detection degraded` detail).
 
 ## Development
 
