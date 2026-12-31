@@ -168,23 +168,18 @@ func scriptClient(script string) (string, bool) {
 
 // ClassifyProcesses inspects the argv of the given processes (already
 // filtered by UID in production) and reports whether OpenCode, Claude or
-// Sandman sessions are running.
+// Sandman sessions are running. For OpenCode only foreground `run`
+// invocations count here: an interactive TUI session alone is not active
+// (OpenCodeDetector confirms TUI activity via the local server API).
 func ClassifyProcesses(procs []Process) (openCode, claude, sandman activity.DetectorResult) {
-	var openCodeMatches, claudeMatches, sandmanMatches []match
+	runs, _, _ := classifyOpenCode(procs)
+	var claudeMatches, sandmanMatches []match
 	for _, proc := range procs {
 		name, display, args, ok := resolveCommand(proc.Cmdline)
 		if !ok {
 			continue
 		}
 		switch name {
-		case "opencode":
-			if isInteractiveOpenCode(args) {
-				openCodeMatches = append(openCodeMatches, match{
-					pid:  proc.PID,
-					name: display,
-					run:  hasRunSubcommand(args),
-				})
-			}
 		case "claude":
 			if isInteractiveClaude(proc.Cmdline, args) {
 				claudeMatches = append(claudeMatches, match{pid: proc.PID, name: display})
@@ -195,9 +190,31 @@ func ClassifyProcesses(procs []Process) (openCode, claude, sandman activity.Dete
 			}
 		}
 	}
-	return result("opencode", openCodeMatches),
+	return result("opencode", runs),
 		result("claude", claudeMatches),
 		result("sandman", sandmanMatches)
+}
+
+// classifyOpenCode inspects the given processes and separates OpenCode
+// processes into foreground `run` invocations, interactive TUI sessions and
+// the background server process. Other excluded info invocations are ignored.
+func classifyOpenCode(procs []Process) (runs, tuis []match, service bool) {
+	for _, proc := range procs {
+		name, display, args, ok := resolveCommand(proc.Cmdline)
+		if !ok || name != "opencode" {
+			continue
+		}
+		if isInteractiveOpenCode(args) {
+			if isOpenCodeRun(args) {
+				runs = append(runs, match{pid: proc.PID, name: display, run: true})
+			} else {
+				tuis = append(tuis, match{pid: proc.PID, name: display})
+			}
+		} else if isOpenCodeServe(args) {
+			service = true
+		}
+	}
+	return runs, tuis, service
 }
 
 // isInteractiveOpenCode reports whether argv describes a foreground
@@ -265,10 +282,25 @@ func isSandmanRun(args []string) bool {
 	return false
 }
 
-// hasRunSubcommand reports whether args contain a `run` subcommand token.
-func hasRunSubcommand(args []string) bool {
+// isOpenCodeRun reports whether args invoke the `run` subcommand: ignoring
+// arguments that begin with `-`, the first positional token must be `run`.
+// A literal "run" appearing later (e.g. inside a prompt) does not count.
+func isOpenCodeRun(args []string) bool {
 	for _, a := range args {
-		if a == "run" {
+		if strings.HasPrefix(a, "-") {
+			continue
+		}
+		return a == "run"
+	}
+	return false
+}
+
+// isOpenCodeServe reports whether args contain the `serve` subcommand
+// (e.g. `serve --service` or `serve --stdio`), which runs the background
+// OpenCode server.
+func isOpenCodeServe(args []string) bool {
+	for _, a := range args {
+		if a == "serve" {
 			return true
 		}
 	}

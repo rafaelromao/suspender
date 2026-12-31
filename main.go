@@ -241,6 +241,8 @@ func collectSnapshot(ctx context.Context, in activity.DetectorResult) activity.S
 		Time:  time.Now(),
 		Input: in,
 	}
+	checkCtx, cancel := context.WithTimeout(ctx, collectTimeout)
+	defer cancel()
 	procs, err := detect.ReadProcesses("/proc", uint32(os.Getuid()))
 	if err != nil {
 		detail := "process scan unavailable: " + err.Error()
@@ -248,10 +250,9 @@ func collectSnapshot(ctx context.Context, in activity.DetectorResult) activity.S
 		snap.Claude = activity.DetectorResult{Active: true, Detail: detail}
 		snap.Sandman = activity.DetectorResult{Active: true, Detail: detail}
 	} else {
-		snap.OpenCode, snap.Claude, snap.Sandman = detect.ClassifyProcesses(procs)
+		_, snap.Claude, snap.Sandman = detect.ClassifyProcesses(procs)
+		snap.OpenCode = detect.OpenCodeDetector{}.Check(checkCtx, procs)
 	}
-	checkCtx, cancel := context.WithTimeout(ctx, collectTimeout)
-	defer cancel()
 	snap.Audio, snap.Video = detect.MediaDetector{}.Check(checkCtx)
 	return snap
 }
