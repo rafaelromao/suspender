@@ -307,6 +307,20 @@ func isOpenCodeServe(args []string) bool {
 	return false
 }
 
+// GateSandmanOnOpenCode applies the Sandman activity rule: a `sandman run`
+// process only counts as activity while an OpenCode session is actively
+// working. A run with no active OpenCode session is reported inactive so it
+// cannot keep the machine awake — the same rule reviewer runs already follow,
+// since reviewer agents are detected via their OpenCode/Claude child
+// processes. The OpenCode result is the authority on whether a session is
+// active (including fail-safe degraded states).
+func GateSandmanOnOpenCode(sandman, openCode activity.DetectorResult) activity.DetectorResult {
+	if !openCode.Active && sandman.Active {
+		return activity.DetectorResult{Detail: "sandman run without active opencode session"}
+	}
+	return sandman
+}
+
 // result builds a DetectorResult for the given detector from its matching
 // processes. Details list at most three safe labels and never include
 // command-line arguments, prompts or credentials.

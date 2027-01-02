@@ -252,6 +252,7 @@ func collectSnapshot(ctx context.Context, in activity.DetectorResult) activity.S
 	} else {
 		_, snap.Claude, snap.Sandman = detect.ClassifyProcesses(procs)
 		snap.OpenCode = detect.OpenCodeDetector{}.Check(checkCtx, procs)
+		snap.Sandman = detect.GateSandmanOnOpenCode(snap.Sandman, snap.OpenCode)
 	}
 	snap.Audio, snap.Video = detect.MediaDetector{}.Check(checkCtx)
 	return snap
