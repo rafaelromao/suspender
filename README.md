@@ -150,9 +150,9 @@ Direct or interpreter-launched `claude`, `claude.exe`, or `claude-code` sessions
 
 ### Sandman
 
-Only `sandman run` counts as active. The persistent `sandman review` polling daemon is excluded when no run is active, because review agents are detected via their OpenCode/Claude child processes.
+A `sandman run` counts as active only while an OpenCode session is actively working; a run without one is inactive, like reviewer runs. `sandman review` still never counts on its own: the persistent review daemon is excluded, because review agents are detected via their OpenCode/Claude child processes.
 
-Detection policy: only processes owned by the current user are inspected (other users are ignored), while same-UID processes — including rootless container agents — are included. Claude and Sandman remain process-based: any live session process counts as active, a conservative choice even if the session is currently idle; an OpenCode TUI process is the exception, judged via the background service API described above. Detector details show the PID and a safe tool label only, never full arguments or prompts. `suspender check` and `suspender status` show each detector's details; the daemon logs show activity reasons and idle progress.
+Detection policy: only processes owned by the current user are inspected (other users are ignored), while same-UID processes — including rootless container agents — are included. Claude remains process-based: any live session process counts as active, a conservative choice even if the session is currently idle. Sandman runs are no longer purely process-based: a `sandman run` counts as active only while an OpenCode session is actively working. An OpenCode TUI process is the exception, judged via the background service API described above. Detector details show the PID and a safe tool label only, never full arguments or prompts. `suspender check` and `suspender status` show each detector's details; the daemon logs show activity reasons and idle progress.
 
 ## Safety notes
 
@@ -165,7 +165,7 @@ Detection policy: only processes owned by the current user are inspected (other 
 
 - Keyboard/mouse/touch input works on Wayland and X11 via evdev.
 - Fullscreen video without MPRIS metadata is only detected on Hyprland.
-- Claude and Sandman detection is process-based: a live session process counts as active even if the session itself is not doing anything.
+- Claude detection is process-based: a live session process counts as active even if the session itself is not doing anything. Sandman runs are process-based but gated: they count as active only while an OpenCode session is actively working.
 - OpenCode detection beyond processes requires the OpenCode v2 background service HTTP API and state file; if that service is unavailable while a TUI or server process exists, detection fails safe (Active with a `detection degraded` detail).
 
 ## Development
